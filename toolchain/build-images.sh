@@ -60,7 +60,11 @@ NO_AUTOTOOLS=(AUTOCONF=true AUTOHEADER=true AUTOMAKE=true ACLOCAL=true)
 say() { printf '\n== %s\n' "$*"; }
 
 fetch() { # url sha256 -> tarball in $WORK/src
-  local url=$1 dir=$WORK/src file=$dir/${1##*/}
+  # One `local` each: bash expands every word of a `local` before assigning any of them, so
+  # `file=$dir/...` on the same line would read `dir` before it is set.
+  local url=$1
+  local dir=$WORK/src
+  local file=$dir/${1##*/}
   mkdir -p "$dir"
   [ -f "$file" ] || curl -fsSL "$url" -o "$file"
   echo "$file"
@@ -102,6 +106,10 @@ stage_busybox() {
     tar -xf "$(fetch https://busybox.net/downloads/busybox-$BUSYBOX_VERSION.tar.bz2)" -C "$WORK"
     # CONFIG_NOMMU, hush rather than ash, no networking applets. See toolchain/README.md.
     cp "$HERE/busybox.config" "$src/.config"
+    # Fixes to code paths only a NOMMU build takes, which upstream rarely exercises.
+    for p in "$HERE"/patches/busybox/*.patch; do
+      patch -d "$src" -p1 --quiet < "$p"
+    done
   fi
   cd "$src"
   make -j"$JOBS" CC="$CC" AR="$AR" NM="$NM" HOSTCC=gcc SKIP_STRIP=y busybox_unstripped >/dev/null
