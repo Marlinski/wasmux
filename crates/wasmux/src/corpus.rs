@@ -79,6 +79,8 @@ pub static CASES: &[Case] = &[
     case("trap and kill", "trap 'echo caught' TERM; kill -TERM $$; echo after", "caught\nafter"),
     case("ignored signal", "sh -c 'trap \"\" INT; kill -INT $$; echo survived'", "survived"),
     failing("killed child", "sh -c 'kill -9 $$' 2>/dev/null; echo $?", "Killed\n137", 0),
+    // NOMMU `timeout` re-executes its watcher; the watcher must kill PROG, not itself.
+    failing("timeout kills its program", "timeout 1 sleep 5; echo $?", "Terminated\n143", 0),
     // ---- processes ----
     case("background and wait", "sleep 0 & wait; echo done", "done"),
     case("pipe writer exits first", "yes | head -3 | tr '\\n' ' '", "y y y"),

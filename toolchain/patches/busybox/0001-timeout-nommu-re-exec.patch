@@ -1,0 +1,38 @@
+timeout: let the NOMMU re-exec find its parent
+
+With CONFIG_NOMMU, `timeout` cannot fork a watcher, so the vforked child
+re-executes busybox with "-pPID" naming the process to kill. That argument was
+put after DURATION, but option parsing stops at the first non-option ("+"), so
+the re-executed copy never saw it, took itself for a new `timeout`, and its own
+watcher killed it instead of PROG: `timeout 1 sleep 5` ran for five seconds and
+exited 0.
+
+Put "-pPID" first, and do not ask a re-executed watcher for a PROG it is never
+given.
+
+--- a/coreutils/timeout.c
++++ b/coreutils/timeout.c
+@@ -100,7 +100,7 @@
+ 	if (!argv[optind])
+ 		bb_show_usage();
+ 	timeout = parse_duration_str(argv[optind++]);
+-	if (!argv[optind]) /* no PROG? */
++	if (!argv[optind] && !parent) /* no PROG? (a re-execed grandchild has none) */
+ 		bb_show_usage();
+ 
+ 	/* We want to create a grandchild which will watch
+@@ -123,7 +123,13 @@
+ 		/* Child: spawn grandchild and exit */
+ 		parent = getppid();
+ #if !BB_MMU
+-		argv[optind] = xasprintf("-p%u", parent);
++		/* "-pPID" must come before DURATION: option parsing stops at
++		 * the first non-option ('+'), so a "-p" after it is never seen
++		 * and the re-execed copy starts over as a new timeout, whose
++		 * own grandchild then kills it instead of PROG.
++		 * The parent reads only argv[optind] onwards, from sv1/sv2. */
++		memmove(&argv[2], &argv[1], (optind - 1) * sizeof(argv[0]));
++		argv[1] = xasprintf("-p%u", parent);
+ 		argv[optind + 1] = NULL;
+ #endif
+ 		/* NB: exits with nonzero on error: */
